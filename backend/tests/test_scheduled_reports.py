@@ -11,7 +11,7 @@ from httpx import AsyncClient
 
 from app.core.config import settings
 from app.modules.reporting import dashboard, mailer, scheduled
-from app.modules.reporting.models import ReportRun
+from app.modules.reporting.models import ReportRun, ReportSubscription
 from tests.conftest import TestSession, login
 from tests.test_dayplan import plan_json
 from tests.test_publishing import save
@@ -181,6 +181,28 @@ async def test_scheduler_sends_once_when_due(
     async with TestSession() as db:
         run = (await db.execute(ReportRun.__table__.select())).first()
     assert run.trigger == "schedule"
+
+
+async def test_claim_rejects_a_schedule_already_advanced_or_paused(
+    client: AsyncClient, admin: dict
+) -> None:
+    sub = (await client.post(API, headers=admin["headers"], json=BASE)).json()["data"]
+    import uuid
+
+    sub_id = uuid.UUID(sub["id"])
+    due = datetime.fromisoformat(sub["next_run_at"].replace("Z", "+00:00"))
+    async with TestSession() as db:
+        row = await db.get(ReportSubscription, sub_id)
+        assert await scheduled.claim_due(db, row, due)
+        await db.commit()
+        await db.refresh(row)
+        # A second worker which selected the ID earlier must not advance the next occurrence.
+        assert not await scheduled.claim_due(db, row, due)
+        row.active = False
+        row.next_run_at = due
+        await db.commit()
+        await db.refresh(row)
+        assert not await scheduled.claim_due(db, row, due)
 
 
 async def test_dashboard_counts_published_only_and_escapes(

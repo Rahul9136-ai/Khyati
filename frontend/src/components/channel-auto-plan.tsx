@@ -9,7 +9,7 @@ import { Select } from "@/components/ui/select"
 import {
   discardChannelDrafts, DRAFTS_KEY, fetchDrafts, planChannels, publishChannelDrafts, type ChannelDraft, type DayPlanStats,
 } from "@/lib/channelAutoPlan"
-import { addDays, fmtDay, localISODate, scheduleHorizon, weekStart } from "@/lib/domain/horizon"
+import { addDays, fmtDay, localISODate, scheduleHorizon, schedulingWeekStart } from "@/lib/domain/horizon"
 import { errorText } from "@/lib/offers"
 import { useScheduleSync } from "@/lib/scheduleSync"
 import { cn } from "@/lib/utils"
@@ -36,7 +36,7 @@ export function ChannelAutoPlan({ canPublish }: { canPublish: boolean }) {
   const online = status !== "idle" && status !== "offline"
   const today = localISODate()
   const horizon = scheduleHorizon(today)
-  const next = addDays(weekStart(today), 7) // next Monday
+  const next = addDays(schedulingWeekStart(today), 7) // next Sunday
   const ranges: Record<RangeId, { label: string; start: string; end: string }> = {
     "1w": { label: `Next week · ${fmtDay(next)} – ${fmtDay(addDays(next, 6))}`, start: next, end: addDays(next, 6) },
     "2w": { label: `Next 2 weeks · ${fmtDay(next)} – ${fmtDay(addDays(next, 13))}`, start: next, end: addDays(next, 13) },

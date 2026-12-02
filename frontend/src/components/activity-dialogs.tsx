@@ -182,7 +182,6 @@ export function AddActivityDialog({ agents, preset, onClose }: { agents: Agent[]
       open
       onClose={onClose}
       title="Add activity"
-      description="Add meetings, training, coaching, LOA, absence or other AUX for one or many agents in one go. They overlay the upper part of the schedule and take the agent off the channel."
       className="max-w-4xl"
       footer={
         <>

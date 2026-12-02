@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { addDays, fmtDay, fmtDayLong, localISODate, MAX_GENERATE_WEEKS, scheduleHorizon, weekStart } from "@/lib/domain/horizon"
+import { addDays, fmtDay, fmtDayLong, localISODate, MAX_GENERATE_WEEKS, SCHEDULE_LOOK_BACK_DAYS, scheduleHorizon, schedulingWeekStart } from "@/lib/domain/horizon"
 import { generateSchedules, publishSchedules, useScheduleHorizon, type GenerateResult, type PublishResult } from "@/lib/schedulePublish"
 import { switchScheduleDate, useScheduleSync } from "@/lib/scheduleSync"
 import { cn } from "@/lib/utils"
@@ -14,7 +14,7 @@ import { useWfm } from "@/store/wfm"
 
 /** How far back the date picker goes: past days can be looked at (view only)
  *  for a year. Ahead it's the next 3 months, or as far as schedules are generated. */
-export const LOOK_BACK_DAYS = 365
+export const LOOK_BACK_DAYS = SCHEDULE_LOOK_BACK_DAYS
 
 /** Pick the day shown on the Scheduling page (within the scheduling window),
  *  see whether it's published, generate future weeks and publish schedules to agents. */
@@ -227,7 +227,7 @@ function PublishDialog({ date, initial, onClose }: { date: string; initial?: { s
   const today = localISODate()
   const horizon = useScheduleHorizon()
   const extended = horizon.end !== scheduleHorizon(today).end
-  const ws = weekStart(date)
+  const ws = schedulingWeekStart(date)
   const ranges: { id: RangeId; label: string; start: string; end: string }[] = [
     { id: "day", label: `This day · ${fmtDay(date)}`, start: date, end: date },
     { id: "week", label: `This week · ${fmtDay(ws)} – ${fmtDay(addDays(ws, 6))}`, start: ws, end: addDays(ws, 6) },

@@ -103,7 +103,6 @@ export function WorkRuleImportDialog({ open, onClose, onImported }: { open: bool
       open={open}
       onClose={onClose}
       title="Bulk import work rules & week offs"
-      description="Add or change many work rules, and set many agents' rule, start time and week off at once, from Excel / CSV or rows pasted from a spreadsheet."
       className="max-w-4xl"
       footer={
         <>

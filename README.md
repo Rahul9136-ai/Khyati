@@ -55,6 +55,21 @@ The repo is a monorepo with two independently runnable halves:
   before/after and an FTE-gap verdict.
 
 ### Scheduling
+- **Seasonal daily and interval distribution** — Scheduling → Automation can split a queue's
+  published period volume using manually entered percentages for the same calendar dates one,
+  two and three years earlier. Download the CSV template, fill all 24 half-hour intervals
+  (07:00–18:30) for each required date, and preview before applying. Each season is normalized
+  over the whole published period before weighting; rounding preserves its total. The resulting
+  date-specific profiles feed Scheduling coverage, break optimization, auto-scheduling and
+  channel planning. The setting is saved per queue and organization. If the published period or
+  daily volumes change, the distribution becomes inactive until recalculated. No synthetic
+  interval history is substituted for missing input; February 29 requires an exact match.
+- **Planning → Distribution pattern** shows the seasonal interval shares for a selected date
+  and lets planners save a queue-specific manual 24-interval percentage pattern. The percentages
+  must total 100%. When saved, Scheduling applies the manual shape to the seasonal daily volume,
+  or to the published daily volume if no seasonal distribution is active, with whole-contact
+  rounding that preserves the daily total. Without a published day, Scheduling keeps its regular
+  forecast. The pattern does not republish Forecasting or change its staffing calculations.
 - **Omni-channel continuous schedules** — a minute-precision timeline per agent aligned to
   Phone / Chat / Email, with breaks/lunch cut in, channel filter, grouping and sorting (name
   A→Z / Z→A, start time). Drag to move breaks, lunch and activities; drag any edge to resize a

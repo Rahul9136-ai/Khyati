@@ -17,6 +17,7 @@ import { PageHeader } from "@/components/page-header"
 import { ScheduleDateBar } from "@/components/schedule-date-bar"
 import { ScheduleOverview } from "@/components/schedule-overview"
 import { ScheduleRequestCard } from "@/components/schedule-request-card"
+import { SeasonalDistributionPanel } from "@/components/seasonal-distribution"
 import { AgentSlotOffers, SlotOffersManager } from "@/components/slot-offers"
 import { PermissionGate } from "@/components/permission-gate"
 import { Badge } from "@/components/ui/badge"
@@ -30,6 +31,8 @@ import { otBreakRuleOf } from "@/lib/domain/otBreaks"
 import { intervalOutcomes, liveAgentStates, PATIENCE_SECS, soFar, type IntervalPhase } from "@/lib/domain/liveCoverage"
 import { employedOn } from "@/lib/domain/employeeProfile"
 import { actualsFor, AUX, INTERVALS } from "@/lib/domain/seed"
+import { seasonalForecast } from "@/lib/domain/seasonalDistribution"
+import { intervalForecast, validIntervalPattern } from "@/lib/domain/intervalDistribution"
 import { planAutoSchedule, type AutoScheduleResult } from "@/lib/domain/autoschedule"
 import { occupancy, trafficIntensity } from "@/lib/domain/erlang"
 import { buildPlan, fmtPct, summarisePlan } from "@/lib/domain/planning"
@@ -60,10 +63,11 @@ const METRICS: { key: MetricKey; label: string; color: string; type?: "bar"; axi
   { key: "O/U", label: "O/U", color: "#ef4444", dashed: true },
 ]
 
-type TabId = "day" | "mine" | "calendar" | "coverage" | "slots" | "automation" | "insights" | "requests"
+type TabId = "week" | "day" | "mine" | "calendar" | "coverage" | "slots" | "automation" | "insights" | "requests"
 
 /** Sub-tabs of the Scheduling page (?tab=), first = default. Agents get their own set. */
 const STAFF_TABS: { id: TabId; label: string; icon: LucideIcon }[] = [
+  { id: "week", label: "Week", icon: CalendarRange },
   { id: "day", label: "Daily plan", icon: Clock },
   { id: "calendar", label: "Multi-week", icon: CalendarRange },
   { id: "coverage", label: "Coverage & SL", icon: BarChart3 },
@@ -88,7 +92,7 @@ function occupancyOf(heads: number, intensity: number): number {
 const fmtSecs = (s: number) => (s >= 60 ? `${Math.floor(s / 60)}m ${String(Math.round(s % 60)).padStart(2, "0")}s` : `${Math.round(s)}s`)
 
 export function Scheduling() {
-  const { queueId, forecasts, shrinkage, agents: roster, setAgents, shiftPatterns, queues, breakOverrides, applyBreakOverrides, resetBreakOverrides, applyAutoSchedule, currentRole, currentAgentId, overtimePlan, activityPlan, scheduleDate, rta, nowIdx, employeeProfiles, workCompliance } = useWfm()
+  const { queueId, forecasts, publishedForecasts, seasonalDistributions, manualIntervalPatterns, shrinkage, agents: roster, setAgents, shiftPatterns, queues, breakOverrides, applyBreakOverrides, resetBreakOverrides, applyAutoSchedule, currentRole, currentAgentId, overtimePlan, activityPlan, scheduleDate, rta, nowIdx, employeeProfiles, workCompliance } = useWfm()
   const canEditRole = useWfm((s) => s.can("scheduling", "edit"))
   // Past days are the record of what happened: view only.
   const isPast = scheduleDate < localISODate()
@@ -96,6 +100,9 @@ export function Scheduling() {
   const user = useAuth((s) => s.user)
   const canPublish = !!user && (user.is_superuser || user.permission_codes.includes("schedule:publish"))
   const queue = queues.find((q) => q.id === queueId)!
+  const scheduleForecasts = useMemo(() => Object.fromEntries(queues.map((q) => [
+    q.id, intervalForecast(manualIntervalPatterns[q.id], seasonalDistributions[q.id], publishedForecasts[q.id], scheduleDate) ?? forecasts[q.id] ?? [],
+  ])), [queues, manualIntervalPatterns, seasonalDistributions, publishedForecasts, scheduleDate, forecasts])
 
   // The page shows one day at a time within the next 3 months: ?date= (from a
   // schedule notification) opens that day; leaving the page returns to today,
@@ -152,7 +159,7 @@ export function Scheduling() {
   // Roster plus every OT block as an extra head, so overtime counts toward coverage & SL.
   const otRule = useMemo(() => otBreakRuleOf(workCompliance), [workCompliance])
   const staffed = useMemo(() => [...agents, ...overtimeAgents(agents, overtimePlan, otRule)], [agents, overtimePlan, otRule])
-  const plan = useMemo(() => buildPlan(forecasts[queue.id], queue.aht, queue, shrinkage, staffed), [forecasts, queue, shrinkage, staffed])
+  const plan = useMemo(() => buildPlan(scheduleForecasts[queue.id], queue.aht, queue, shrinkage, staffed), [scheduleForecasts, queue, shrinkage, staffed])
   const sum = useMemo(() => summarisePlan(plan), [plan])
 
   // Break- and activity-aware view: heads actually on the phones (not on
@@ -173,10 +180,10 @@ export function Scheduling() {
   const liveHeads = liveStates.filter((s) => s.onQueue).length
   const outcomes = useMemo(
     () => intervalOutcomes({
-      queue, forecast: forecasts[queue.id] ?? [], actuals: actualsFor(queue.id, nowIdx), onDuty, shrinkage,
+      queue, forecast: scheduleForecasts[queue.id] ?? [], actuals: actualsFor(queue.id, nowIdx), onDuty, shrinkage,
       nowIdx: isToday ? nowIdx : null, liveHeads,
     }),
-    [queue, forecasts, nowIdx, onDuty, shrinkage, isToday, liveHeads],
+    [queue, scheduleForecasts, nowIdx, onDuty, shrinkage, isToday, liveHeads],
   )
   const totals = useMemo(() => soFar(outcomes), [outcomes])
   const intervalDetail = useMemo(
@@ -231,9 +238,10 @@ export function Scheduling() {
   const [importMsg, setImportMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [optimMsg, setOptimMsg] = useState<string | null>(null)
   const [autoResult, setAutoResult] = useState<AutoScheduleResult | null>(null)
+  useEffect(() => { setAutoResult(null) }, [queueId, scheduleDate, scheduleForecasts])
 
   function onAutoSchedule() {
-    const result = planAutoSchedule(queue, forecasts[queue.id] ?? [], shrinkage, agents, shiftPatterns)
+    const result = planAutoSchedule(queue, scheduleForecasts[queue.id] ?? [], shrinkage, agents, shiftPatterns)
     setAutoResult(result)
   }
 
@@ -244,7 +252,7 @@ export function Scheduling() {
   }
 
   function onOptimise() {
-    const res = optimiseBreaks(queues, forecasts, shrinkage, agents, shiftPatterns, breakOverrides)
+    const res = optimiseBreaks(queues, scheduleForecasts, shrinkage, agents, shiftPatterns, breakOverrides)
     if (res.moved === 0) {
       setOptimMsg("Breaks are already optimally placed — no beneficial moves found.")
     } else {
@@ -324,7 +332,7 @@ export function Scheduling() {
     <>
       <PageHeader
         title="Scheduling"
-        subtitle={`${fmtDayLong(scheduleDate)} · ${agents.length} agents · 07:00–19:00`}
+        subtitle={tab === "week" ? "Weekly schedules · Sunday–Saturday" : `${fmtDayLong(scheduleDate)} · ${agents.length} agents · 07:00–19:00`}
         actions={
           <>
             <Badge variant="secondary" className="hidden lg:inline-flex">skilled for {queue.name}</Badge>
@@ -350,6 +358,12 @@ export function Scheduling() {
       />
 
       <ScheduleDateBar canPublish={canPublish} />
+
+      {!isAgent && (seasonalDistributions[queue.id] || manualIntervalPatterns[queue.id]) && <p role="note" className="mb-3 rounded-lg border px-3 py-2 text-xs text-muted-foreground">
+        {intervalForecast(manualIntervalPatterns[queue.id], seasonalDistributions[queue.id], publishedForecasts[queue.id], scheduleDate)
+          ? `${manualIntervalPatterns[queue.id] && validIntervalPattern(manualIntervalPatterns[queue.id]) ? "Manual interval pattern" : "Seasonal distribution"} is active for ${queue.name} on ${scheduleDate}.${manualIntervalPatterns[queue.id] && validIntervalPattern(manualIntervalPatterns[queue.id]) ? (seasonalForecast(seasonalDistributions[queue.id], publishedForecasts[queue.id], scheduleDate) ? " The seasonal daily total is retained." : " The published daily total is used.") : ""}`
+          : `No active distribution for ${queue.name} on ${scheduleDate}; the regular forecast is shown. Check Planning → Distribution pattern if the forecast was republished.`}
+      </p>}
 
       <Tabs value={tab} onValueChange={(v) => setTab(v as TabId)}>
         <TabsList className="w-full flex-nowrap justify-start overflow-x-auto border bg-muted/50 p-1">
@@ -492,9 +506,14 @@ export function Scheduling() {
           {isAgent && absenceCard}
         </TabsContent>
 
+        {/* Default to a Sunday–Saturday overview for staff. */}
+        <TabsContent value="week">
+          <ScheduleOverview agents={roster} onOpenDate={openDate} mode="week" />
+        </TabsContent>
+
         {/* ------------------------------------------------ agents' own weeks */}
         <TabsContent value="mine">
-          <MySchedule agentId={currentAgentId} onOpenDate={openDate} />
+          <MySchedule agentId={currentAgentId} onOpenDate={openDate} defaultPeriod="week" />
         </TabsContent>
 
         {/* ------------------------------------------------ every agent, many weeks */}
@@ -839,6 +858,7 @@ export function Scheduling() {
 
         {/* ------------------------------------------------ bulk re-planning */}
         <TabsContent value="automation" className="space-y-4">
+          <SeasonalDistributionPanel key={queue.id} queueId={queue.id} canEdit={canEditRole && syncCanWrite} />
           <WorkRuleAlign canPublish={canPublish} />
           {syncCanWrite ? (
             <ChannelAutoPlan canPublish={canPublish} />

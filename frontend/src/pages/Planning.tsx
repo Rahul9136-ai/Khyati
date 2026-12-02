@@ -58,7 +58,6 @@ export function Planning() {
     <>
       <PageHeader
         title="Planning"
-        subtitle="Monthly headcount capacity planning (AGS Health CP model) — dynamically driven by Agent Details"
         actions={
           <label className="flex items-center gap-2 text-sm">
             <span className="text-muted-foreground">LOB</span>

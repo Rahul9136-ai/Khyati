@@ -97,7 +97,6 @@ export function OnboardingDialog({ open, onClose, onCreated }: { open: boolean; 
       open={open}
       onClose={close}
       title="Onboard employee"
-      description="New hires flow straight into scheduling coverage and the real-time board. Everything here can be changed later on their profile."
       className="max-h-[92vh] max-w-2xl overflow-y-auto"
       footer={
         <>

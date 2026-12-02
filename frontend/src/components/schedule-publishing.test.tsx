@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -8,7 +8,7 @@ import { MySchedule } from "@/components/my-schedule"
 import { ScheduleDateBar } from "@/components/schedule-date-bar"
 import { ScheduleOverview } from "@/components/schedule-overview"
 import { api } from "@/lib/api"
-import { addDays, datesBetween, fmtDay, localISODate, scheduleHorizon } from "@/lib/domain/horizon"
+import { addDays, datesBetween, fmtDay, localISODate, scheduleHorizon, schedulingWeekStart } from "@/lib/domain/horizon"
 import { AGENTS } from "@/lib/domain/seed"
 import { useScheduleSync } from "@/lib/scheduleSync"
 import { useAuth } from "@/store/auth"
@@ -84,6 +84,44 @@ describe("schedule change pop-up", () => {
 })
 
 describe("3-month overview", () => {
+  it("defaults to the Sunday–Saturday week and pages one week at a time", async () => {
+    get.mockResolvedValue({ data: { data: [] } })
+    const open = vi.fn()
+    renderWith(<ScheduleOverview agents={[a01]} onOpenDate={open} mode="week" />)
+    const sunday = schedulingWeekStart(today)
+    const saturday = addDays(sunday, 6)
+    expect(screen.getByRole("region", { name: "Weekly schedule overview" })).toBeInTheDocument()
+    for (const date of datesBetween(sunday, saturday)) expect(screen.getByRole("button", { name: `Open ${fmtDay(date)}` })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: `Open ${fmtDay(addDays(saturday, 1))}` })).not.toBeInTheDocument()
+    await waitFor(() => expect(get).toHaveBeenCalledWith("/scheduling/day-plans", { params: { start: sunday, end: saturday } }))
+    fireEvent.click(screen.getByRole("button", { name: /Next week/ }))
+    expect(screen.getByRole("button", { name: `Open ${fmtDay(addDays(sunday, 7))}` })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "This week" }))
+    fireEvent.click(screen.getByRole("button", { name: `Open ${fmtDay(saturday)}` }))
+    expect(open).toHaveBeenCalledWith(saturday)
+    expect(schedulingWeekStart("2027-01-01")).toBe("2026-12-27")
+    expect(schedulingWeekStart("2026-11-01")).toBe("2026-11-01")
+  })
+
+  it("opens the week containing a specifically selected date from the past year", () => {
+    get.mockResolvedValue({ data: { data: [] } })
+    renderWith(<ScheduleOverview agents={[a01]} onOpenDate={() => {}} mode="week" />)
+    const requested = addDays(today, -180)
+    act(() => useWfm.setState({ scheduleDate: requested }))
+    const start = schedulingWeekStart(requested)
+    expect(screen.getByRole("button", { name: `Open ${fmtDay(start)}` })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: `Open ${fmtDay(addDays(start, 6))}` })).toBeInTheDocument()
+  })
+
+  it("does not show drafts in the weekly view to a view-only user", async () => {
+    useScheduleSync.setState({ canWrite: false, serverAgents: {} })
+    get.mockResolvedValue({ data: { data: [{ plan_date: tomorrow, agent_key: a01.id, agent_name: a01.name, team: a01.team,
+      shift_start: 540, shift_end: 1020, ot_minutes: 0, activities: [], version: 1, published: false }] } })
+    renderWith(<ScheduleOverview agents={[a01]} onOpenDate={() => {}} mode="week" />)
+    await waitFor(() => expect(get).toHaveBeenCalled())
+    expect(screen.queryByRole("button", { name: new RegExp(`^${a01.name} · .* · 09:00–17:00 · draft$`) })).not.toBeInTheDocument()
+  })
+
   it("draws the past 12 weeks and next 3 months 4 weeks at a time, published vs draft, and opens a day on click", async () => {
     const lastMonth = addDays(today, -10)
     get.mockResolvedValue({ data: { data: [
@@ -92,8 +130,8 @@ describe("3-month overview", () => {
     ] } })
     const onOpen = vi.fn()
     renderWith(<ScheduleOverview agents={[a01, a02]} onOpenDate={onOpen} />)
-    const { end } = scheduleHorizon(today)
-    const start = addDays(today, -12 * 7)
+    const end = addDays(schedulingWeekStart(scheduleHorizon(today).end), 6)
+    const start = addDays(schedulingWeekStart(today), -12 * 7)
     expect(get).toHaveBeenCalledWith("/scheduling/day-plans", { params: { start, end } })
 
     // ~190 cells: allow for a slow role query when the whole suite runs in parallel.
@@ -105,7 +143,7 @@ describe("3-month overview", () => {
     expect(published).toHaveTextContent("09:00")
     // Not saved on the server → the shift-pattern default, as a draft.
     const draft = () => screen.getAllByRole("button", { name: new RegExp(`^${a02.name} · .* · 07:00–15:30 · draft$`) })
-    expect(draft()).toHaveLength(28) // the first 4 weeks, not all ~13 at once
+    expect(draft()).toHaveLength(28 - new Date(`${today}T12:00:00`).getDay()) // no invented past days
     const total = Math.ceil(datesBetween(start, end).length / 7)
     // opens on the 4 weeks from today (weeks 13–16: twelve past weeks come first)
     expect(screen.getByText(`· weeks 13–16 of ${total}`)).toBeInTheDocument()
@@ -113,7 +151,7 @@ describe("3-month overview", () => {
     // Step through the horizon and back.
     fireEvent.click(screen.getByRole("button", { name: /Next 4 weeks/ }))
     expect(screen.getByText(`· weeks 17–20 of ${total}`)).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: `Open ${fmtDay(addDays(today, 28))}` })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: `Open ${fmtDay(addDays(schedulingWeekStart(today), 28))}` })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: `Open ${fmtDay(tomorrow)}` })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "This week" }))
     expect(screen.getByText(`· weeks 13–16 of ${total}`)).toBeInTheDocument()
@@ -150,10 +188,10 @@ describe("3-month overview", () => {
     expect(absent).toHaveTextContent("ABS")
     expect(screen.getByRole("button", { name: new RegExp(`^${a01.name} · .* · 09:00–17:00 · Meeting · published$`) })).toHaveTextContent("09:00")
 
-    const { start } = scheduleHorizon(today)
+    const start = schedulingWeekStart(today)
     // Today comes from the live timeline (no week off marked there), so it's left out.
     // Counted over the 4 weeks on screen.
-    const weekends = datesBetween(start, addDays(start, 27)).filter((d) => d !== today && [0, 6].includes(new Date(`${d}T00:00:00`).getDay())).length
+    const weekends = datesBetween(start, addDays(start, 27)).filter((d) => d > today && [0, 6].includes(new Date(`${d}T00:00:00`).getDay())).length
     const offs = screen.getAllByRole("button", { name: new RegExp(`^${a02.name} · .* · Week off · draft$`) })
     expect(offs).toHaveLength(weekends)
     expect(offs[0]).toHaveTextContent("OFF")
@@ -167,6 +205,29 @@ describe("3-month overview", () => {
     renderWith(<ScheduleOverview agents={[a02]} onOpenDate={() => {}} />)
     await waitFor(() => expect(get).toHaveBeenCalled())
     expect(screen.getAllByRole("button", { name: new RegExp(`^${a02.name} · .* · not published$`) }).length).toBeGreaterThanOrEqual(27)
+  })
+
+  it("identifies each activity colour and shows every activity on a shift", async () => {
+    get.mockResolvedValue({ data: { data: [{ plan_date: tomorrow, agent_key: a01.id, agent_name: a01.name, team: a01.team, shift_start: 540, shift_end: 1020, ot_minutes: 0, activities: ["meeting", "training", "coaching", "vto"], version: 1, published: true }] } })
+    renderWith(<ScheduleOverview agents={[a01]} onOpenDate={() => {}} />)
+    const legend = screen.getByLabelText("Activity colour legend")
+    for (const name of ["Meeting", "Training", "Coaching", "VTO"]) expect(within(legend).getAllByText(name).length).toBeGreaterThan(0)
+    const shift = await screen.findByRole("button", { name: new RegExp(`^${a01.name} · .* · 09:00–17:00 · Meeting, Training, Coaching, VTO · published$`) })
+    expect(shift.querySelectorAll("i")).toHaveLength(4)
+  })
+
+  it("uses readable labels and distinct colours for week off and activities in the weekly view", async () => {
+    const nextSunday = addDays(schedulingWeekStart(today), 7)
+    const day = (date: string, activities: string[]) => ({ plan_date: date, agent_key: a01.id, agent_name: a01.name, team: a01.team, shift_start: 540, shift_end: 1020, ot_minutes: 0, activities, version: 1, published: true })
+    get.mockResolvedValue({ data: { data: [day(nextSunday, ["off"]), day(addDays(nextSunday, 1), ["meeting", "training"])] } })
+    renderWith(<ScheduleOverview agents={[a01]} onOpenDate={() => {}} mode="week" />)
+    fireEvent.click(screen.getByRole("button", { name: /Next week/ }))
+    const off = await screen.findByRole("button", { name: new RegExp(`^${a01.name} · .* · Week off · published$`) })
+    expect(off).toHaveTextContent("Week off")
+    expect(off).toHaveStyle({ background: "#1d4ed8" })
+    const shift = screen.getByRole("button", { name: new RegExp(`^${a01.name} · .* · 09:00–17:00 · Meeting, Training · published$`) })
+    expect(shift).toHaveTextContent("MTG")
+    expect(shift).toHaveTextContent("TRN")
   })
 })
 
@@ -271,6 +332,22 @@ describe("date bar", () => {
 })
 
 describe("my schedule (agent view)", () => {
+  it("opens this Sunday–Saturday week when requested and allows other periods", async () => {
+    useAuth.setState({ user: { id: "u", email: "ava@x", full_name: "Ava", is_superuser: false, role_names: ["Employee"], permission_codes: ["schedule:read"] } })
+    get.mockImplementation(async (url: string) => ({ data: { data: url === "/scheduling/my-schedule" ? { agent_keys: [a01.id], days: [] } : [] } }))
+    renderWith(<MySchedule agentId={a01.id} onOpenDate={() => {}} defaultPeriod="week" />)
+    const sunday = schedulingWeekStart(today)
+    await waitFor(() => expect(get).toHaveBeenCalledWith("/scheduling/my-schedule", { params: { start: sunday, end: addDays(sunday, 6) } }))
+    expect(screen.getByRole("button", { name: "This week" })).toHaveAttribute("aria-pressed", "true")
+    expect(await screen.findAllByText("No published schedule")).toHaveLength(7)
+    fireEvent.click(screen.getByRole("button", { name: "Previous week" }))
+    await waitFor(() => expect(get).toHaveBeenCalledWith("/scheduling/my-schedule", { params: { start: addDays(sunday, -7), end: addDays(sunday, -1) } }))
+    fireEvent.click(screen.getByRole("button", { name: "This week" }))
+    expect(screen.getByText(/My schedule — week · Sunday–Saturday/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Custom dates" }))
+    expect(screen.getByLabelText("Schedule from")).toBeInTheDocument()
+  })
+
   it("lists a signed-in agent's published days", async () => {
     useAuth.setState({ user: { id: "u", email: "ava@x", full_name: "Ava", is_superuser: false, role_names: ["Employee"], permission_codes: ["schedule:read"] } })
     get.mockResolvedValue({ data: { data: { agent_keys: [a01.id], days: [{

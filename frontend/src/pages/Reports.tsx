@@ -69,7 +69,6 @@ function ReportsContent() {
     <>
       <PageHeader
         title="Reports & KPIs"
-        subtitle="Centre-wide analytics across all queues"
         actions={
           <>
             <ExportButton

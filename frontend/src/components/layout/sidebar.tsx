@@ -50,7 +50,6 @@ function Section({ group, items, open, active, onToggle }: {
       </button>
       {open && (
         <div id={id} role="group" aria-label={group.group} className="animate-fade-in pb-2 pt-1">
-          {group.hint && <p className="pb-1 pl-[3.25rem] pr-2 text-[11px] text-muted-foreground/70">{group.hint}</p>}
           <div className="ml-[1.6rem] space-y-0.5 border-l border-border/70 pl-3">
             {items.map((it) => (
               <NavLink

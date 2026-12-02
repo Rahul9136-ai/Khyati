@@ -104,6 +104,7 @@ async def run_due(
     """Send every report that's due. Each is moved to its next time and committed
     before sending, so a crash can't make it go out twice."""
     now = now or datetime.now(UTC)
+    claimed_count = 0
     async with session_factory() as db:
         ids = list(
             (
@@ -120,22 +121,31 @@ async def run_due(
             if sub is None:
                 continue
             # Claimed atomically: during a deploy two servers overlap, and only one may send.
-            claimed = await db.execute(
-                update(ReportSubscription)
-                .where(
-                    ReportSubscription.id == sub_id,
-                    ReportSubscription.next_run_at == sub.next_run_at,
-                )
-                .values(next_run_at=next_run(sub.send_time, sub.weekdays, sub.timezone, now))
-                .execution_options(synchronize_session=False)
-            )
+            claimed = await claim_due(db, sub, now)
             await db.commit()
-            if claimed.rowcount != 1:
+            if not claimed:
                 continue
+            claimed_count += 1
             await db.refresh(sub)
             await send_subscription(db, sub, "schedule", now)
             await db.commit()
-    return len(ids)
+    return claimed_count
+
+
+async def claim_due(db: AsyncSession, sub: ReportSubscription, now: datetime) -> bool:
+    """Advance a still-active, still-due schedule exactly once across workers."""
+    result = await db.execute(
+        update(ReportSubscription)
+        .where(
+            ReportSubscription.id == sub.id,
+            ReportSubscription.active.is_(True),
+            ReportSubscription.next_run_at <= now,
+            ReportSubscription.next_run_at == sub.next_run_at,
+        )
+        .values(next_run_at=next_run(sub.send_time, sub.weekdays, sub.timezone, now))
+        .execution_options(synchronize_session=False)
+    )
+    return result.rowcount == 1
 
 
 async def run_scheduler(

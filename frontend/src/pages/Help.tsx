@@ -27,7 +27,6 @@ export function Help() {
     <>
       <PageHeader
         title="Methodology & Formulas"
-        subtitle="Every number in the platform, documented — the same math the engine runs"
       />
 
       <div className="mb-4 flex items-center gap-2 rounded-lg border border-teal-600/30 px-4 py-2.5 text-sm text-muted-foreground">

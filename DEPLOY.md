@@ -15,7 +15,7 @@ Both have free tiers and deploy straight from this GitHub repo.
 2. Connect this GitHub repo (`Rahul9136-ai/Khyati`). Render reads **`render.yaml`**
    and provisions a **Postgres database** + the **`khyati-backend`** web service.
 3. Click **Apply** and wait for the build + deploy to finish (a few minutes).
-   On first boot it runs the DB migrations and seeds the demo data automatically.
+   Startup runs database migrations but does not seed demo accounts.
 4. Copy the backend URL, e.g. `https://khyati-backend.onrender.com`.
 5. Verify it's up: open `https://khyati-backend.onrender.com/api/v1/health`
    → should return `{"status":"ok",...}` (and `/docs` for the API docs).
@@ -39,11 +39,24 @@ The API must allow requests from your Vercel domain:
    - `APP_WEB_URL` = `https://khyati.vercel.app`
 2. Save — the backend redeploys automatically.
 
-## 4) Open it
+## 4) Initialize an empty production database
 
-Visit your Vercel URL and sign in:
+After migrations, run `python -m app.db.bootstrap` once in a secure interactive
+environment connected to the production database. It prompts for an organization,
+administrator email and a unique password of at least 16 characters; it refuses
+to run if any organization or user already exists. Do not place the password in
+the command line or logs. Render's free web service does not provide an
+interactive shell, so use an appropriately secured environment with access to
+the database or a plan with shell access. Remove database credentials from that
+environment afterwards.
 
-- **admin@flowforce.dev** / **Admin@12345** (Super Admin)
+Existing databases are not changed by this setup. If demo accounts were created
+by an earlier deployment, disable or remove them through an authorized admin
+workflow before production use. Do not use the public demo passwords.
+
+## 5) Open it
+
+Visit your frontend URL and sign in with the administrator account you created.
 
 You'll see **Capacity Planning** (the AGS Health CP module) and **Approval Bridge**.
 
@@ -62,9 +75,9 @@ Reports are sent by the backend process. A free instance sleeps when idle, so a 
 goes out late, when the service next wakes. For on-time sends use a paid instance.
 
 ### Redeploys
-Both hosts auto-deploy on every push to `main`, so future changes go live on
-their own. The seeder is idempotent (skips if the demo org already exists), so
-redeploys won't duplicate data.
+When connected to a Git provider, both hosts can auto-deploy on pushes to `main`.
+Public repository URL deployments may require manual deployment. Startup never
+automatically seeds demo accounts in production.
 
 ### Alternative: full stack on one host
 `docker-compose.yml` runs the whole stack (Postgres + Redis + backend + nginx

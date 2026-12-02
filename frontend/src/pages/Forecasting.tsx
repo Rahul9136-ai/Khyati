@@ -91,8 +91,10 @@ export function Forecasting() {
   )
   // Baseline (no events, no drivers) over the same period — the honest before/after.
   const rpBaseline = useMemo(
-    () => rangePlan({ queue, start: parseYMD(start), end: parseYMD(end), methodId: method, shrinkage, agents, overlay }),
-    [queue, start, end, method, shrinkage, agents, overlay],
+    () => forecastDrivers.length === 0 && externalFactors.length === 0
+      ? rp
+      : rangePlan({ queue, start: parseYMD(start), end: parseYMD(end), methodId: method, shrinkage, agents, overlay }),
+    [rp, forecastDrivers, externalFactors, queue, start, end, method, shrinkage, agents, overlay],
   )
   const bsum = useMemo(() => summariseBuckets(rp.rows), [rp])
   const relevantFactors = useMemo(
@@ -214,12 +216,11 @@ export function Forecasting() {
     tone: method === bt.best.id ? ("good" as const) : ("warn" as const),
   }
 
-  const Toggle = ({ on, label, sub, onChange }: { on: boolean; label: string; sub: string; onChange: (v: boolean) => void }) => (
+  const Toggle = ({ on, label, onChange }: { on: boolean; label: string; onChange: (v: boolean) => void }) => (
     <label className={cn("flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2", on && "border-primary/50 bg-primary/5", !editable && "cursor-default opacity-70")}>
       <input type="checkbox" checked={on} disabled={!editable} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 h-4 w-4 accent-primary" />
       <span>
         <span className="block text-sm font-medium">{label}</span>
-        <span className="block text-xs text-muted-foreground">{sub}</span>
       </span>
     </label>
   )
@@ -352,8 +353,8 @@ export function Forecasting() {
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="grid gap-2 sm:grid-cols-2">
-              <Toggle on={forecastAutomation.autoSelectBest} onChange={(v) => setForecastAutomation({ autoSelectBest: v })} label="Auto-select best model" sub="Re-runs the back-test on new actuals and uses the lowest-MAPE model" />
-              <Toggle on={forecastAutomation.autoPublish} onChange={(v) => setForecastAutomation({ autoPublish: v })} label="Auto-publish" sub="Publishes the period again whenever the model, drivers, events or dates change" />
+              <Toggle on={forecastAutomation.autoSelectBest} onChange={(v) => setForecastAutomation({ autoSelectBest: v })} label="Auto-select best model" />
+              <Toggle on={forecastAutomation.autoPublish} onChange={(v) => setForecastAutomation({ autoPublish: v })} label="Auto-publish" />
             </div>
             <div className="text-xs text-muted-foreground">
               {published ? (
@@ -461,7 +462,6 @@ export function Forecasting() {
 
       <ExternalFactorsPanel
         title="Events log"
-        description="Known one-off events (campaigns, holidays, weather, outages, client wins and losses, launches), each with a volume impact %. They're applied on top of the model and the drivers. Managed here and on the Scenario Studio tab, so an event logged in either place shows up in both."
       />
 
       {/* ---- results ---- */}

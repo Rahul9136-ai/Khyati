@@ -243,7 +243,6 @@ export function AgentWorkspace({ agentId }: { agentId: string }) {
         open={reqOpen}
         onClose={() => setReqOpen(false)}
         title="Raise a request"
-        description="An adherence exception credits off-schedule time once applied; a break/shrinkage change moves or adds a break/lunch segment once applied."
         footer={
           <>
             <Button variant="outline" onClick={() => setReqOpen(false)}>Cancel</Button>

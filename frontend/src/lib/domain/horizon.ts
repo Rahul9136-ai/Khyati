@@ -21,6 +21,8 @@ export const isISODate = (s: string | null | undefined): s is string =>
 
 /** How far ahead schedules can be generated (backend: MAX_GENERATE_WEEKS). */
 export const MAX_GENERATE_WEEKS = 52
+/** How far back a user can navigate in the scheduling date picker. */
+export const SCHEDULE_LOOK_BACK_DAYS = 365
 
 /** The next three months: today through the same day three months on, minus
  *  one (≈ 13 weeks). Matches the backend's `default_horizon`. When schedules
@@ -42,6 +44,9 @@ export function datesBetween(start: string, end: string): string[] {
 
 /** Monday of the week containing `iso`. */
 export const weekStart = (iso: string) => addDays(iso, -((parseISODate(iso).getDay() + 6) % 7))
+
+/** Sunday of the scheduling week containing `iso`. */
+export const schedulingWeekStart = (iso: string) => addDays(iso, -parseISODate(iso).getDay())
 
 export const isWeekend = (iso: string) => [0, 6].includes(parseISODate(iso).getDay())
 

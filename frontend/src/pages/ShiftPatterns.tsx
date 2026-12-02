@@ -93,7 +93,6 @@ export function ShiftPatterns() {
     <>
       <PageHeader
         title="Shift Patterns"
-        subtitle="Global shift & break templates — reused across the roster"
         actions={
           <PermissionGate module="shiftPatterns">
             <Button onClick={openNew}><Plus className="h-4 w-4" /> New pattern</Button>
@@ -150,7 +149,6 @@ export function ShiftPatterns() {
         open={open}
         onClose={() => setOpen(false)}
         title={editingId ? "Edit shift pattern" : "New shift pattern"}
-        description="Used globally — every agent assigned to this pattern shares the same shift time and break/lunch layout."
         className="max-w-2xl"
         footer={
           <>

@@ -81,7 +81,6 @@ export function Automation() {
     <>
       <PageHeader
         title="Automation Center"
-        subtitle="Scheduled pipeline · rules engine · every automated decision audited"
         actions={
           <ExportButton
             filename="automation-center"

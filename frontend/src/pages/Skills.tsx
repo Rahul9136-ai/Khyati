@@ -69,7 +69,6 @@ export function Skills() {
     <>
       <PageHeader
         title="Skills Management"
-        subtitle="Skill coverage, priority & competency matrix"
         actions={
           <>
             <ExportButton
@@ -169,7 +168,6 @@ export function Skills() {
         open={open}
         onClose={() => setOpen(false)}
         title="Add skill"
-        description="New skills appear immediately in Employees, the competency matrix, and the queue picker — with their own forecast and Erlang C staffing."
         footer={
           <>
             <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>

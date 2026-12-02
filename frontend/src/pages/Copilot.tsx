@@ -76,7 +76,7 @@ export function Copilot() {
 
   return (
     <>
-      <PageHeader title="AI Copilot" subtitle="Natural-language analytics + self-healing intraday actions" />
+      <PageHeader title="AI Copilot" />
       <CopilotActions />
       <Card className="glass flex h-[calc(100vh-12rem)] flex-col">
         <CardContent className="flex flex-1 flex-col gap-4 overflow-y-auto pt-5">

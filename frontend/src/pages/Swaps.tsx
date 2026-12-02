@@ -71,7 +71,6 @@ export function Swaps() {
     <>
       <PageHeader
         title="Shift-Swap Marketplace"
-        subtitle="SL-neutral swaps auto-approve · risky ones escalate to a Team Leader"
         actions={
           <>
             <ExportButton

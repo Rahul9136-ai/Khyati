@@ -1,11 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, fireEvent, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, useLocation } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { api } from "@/lib/api"
 import { localISODate } from "@/lib/domain/horizon"
 import { AGENTS } from "@/lib/domain/seed"
+import { seasonalSignature } from "@/lib/domain/seasonalDistribution"
+import type { PublishedForecast } from "@/lib/domain/publishedForecast"
 import { useScheduleSync } from "@/lib/scheduleSync"
 import { Scheduling } from "@/pages/Scheduling"
 import { useWfm } from "@/store/wfm"
@@ -41,14 +43,17 @@ const tabNames = () => screen.getAllByRole("tab").map((t) => t.textContent?.repl
 beforeEach(() => {
   vi.mocked(api.get).mockResolvedValue({ data: { data: [] } })
   useScheduleSync.setState({ status: "idle", canWrite: true, serverAgents: null })
-  useWfm.setState({ currentRole: "Super Admin", agents: AGENTS.slice(0, 4), currentAgentId: AGENTS[0].id, dayStore: {} })
+  useWfm.setState({ currentRole: "Super Admin", agents: AGENTS.slice(0, 4), currentAgentId: AGENTS[0].id, scheduleDate: localISODate(), dayStore: {}, seasonalDistributions: {}, manualIntervalPatterns: {} })
 })
 
 describe("Scheduling sub-tabs", () => {
-  it("splits the page into tabs, opening the daily plan by default", () => {
+  it("opens the weekly schedule by default and keeps the daily plan available", () => {
     renderPage()
-    expect(tabNames()).toEqual(["Daily plan", "Multi-week", "Coverage & SL", "Open slots", "Automation", "Insights", "Requests"])
-    expect(screen.getByRole("tab", { name: "Daily plan" })).toHaveAttribute("aria-selected", "true")
+    expect(tabNames()).toEqual(["Week", "Daily plan", "Multi-week", "Coverage & SL", "Open slots", "Automation", "Insights", "Requests"])
+    expect(screen.getByRole("tab", { name: "Week" })).toHaveAttribute("aria-selected", "true")
+    expect(screen.getByRole("region", { name: "Weekly schedule overview" })).toBeInTheDocument()
+    expect(screen.queryByText(/^Daily shift plan/)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("tab", { name: "Daily plan" }))
     expect(screen.getByText(/^Daily shift plan/)).toBeInTheDocument()
     expect(screen.queryByText(/^Interval detail/)).not.toBeInTheDocument()
 
@@ -62,6 +67,14 @@ describe("Scheduling sub-tabs", () => {
     renderPage("/scheduling?tab=insights")
     expect(screen.getByRole("tab", { name: /Insights/ })).toHaveAttribute("aria-selected", "true")
     expect(screen.getByText("AI Absence Risk")).toBeInTheDocument()
+  })
+
+  it("opens a specifically requested date in the daily plan", async () => {
+    const date = "2030-01-07"
+    renderPage(`/scheduling?date=${date}`)
+    await waitFor(() => expect(useWfm.getState().scheduleDate).toBe(date))
+    expect(screen.getByRole("tab", { name: "Daily plan" })).toHaveAttribute("aria-selected", "true")
+    expect(screen.getByText(/^Daily shift plan/)).toBeInTheDocument()
   })
 
   it("shows today's live interval from the agents' real-time states, and follows them", () => {
@@ -89,6 +102,20 @@ describe("Scheduling sub-tabs", () => {
     expect(screen.queryByText("On queue now")).not.toBeInTheDocument()
   })
 
+  it("uses the selected date's active seasonal forecast in coverage", () => {
+    const date = "2030-01-07"
+    const p = { queueId: "sales", start: date, end: date, days: [{ date, volume: 1008 }] } as PublishedForecast
+    useWfm.setState({ queueId: "sales", scheduleDate: date, publishedForecasts: { sales: p }, seasonalDistributions: {
+      sales: { start: date, end: date, source: "history.csv", weights: [100, 0, 0], forecastSignature: seasonalSignature(p), days: { [date]: Array(24).fill(42) } },
+    } })
+    renderPage("/scheduling?tab=coverage")
+    expect(screen.getByText(/Seasonal distribution is active/)).toBeInTheDocument()
+    const row = screen.getByRole("cell", { name: "Forecast" }).parentElement!
+    expect(row.querySelectorAll("td")[1]).toHaveTextContent("42")
+    act(() => useWfm.setState({ publishedForecasts: { sales: { ...p, end: "2030-01-08" } } }))
+    expect(screen.getByText(/No active distribution/)).toBeInTheDocument()
+  })
+
   it("gives agents their own tabs, starting on My schedule", () => {
     useWfm.setState({ currentRole: "Agent" })
     renderPage("/scheduling?tab=coverage") // not an agent tab → falls back
@@ -104,7 +131,7 @@ describe("past days", () => {
     const past = localISODate(yesterday)
     useWfm.setState({ scheduleDate: past })
     useScheduleSync.setState({ status: "synced", canWrite: true, planDate: past, serverAgents: { [a.id]: { published: true } } })
-    renderPage()
+    renderPage("/scheduling?tab=day")
     expect(screen.getByRole("note")).toHaveTextContent(/Past day, view only: showing the schedule saved for .* \(1 agent\)/)
     expect(screen.getAllByText(a.name).length).toBeGreaterThan(0)
     expect(screen.queryByText(b.name)).not.toBeInTheDocument() // nothing saved for them: not made up
@@ -117,7 +144,7 @@ describe("past days", () => {
     const past = localISODate(new Date(Date.now() - 3 * 86_400_000))
     useWfm.setState({ scheduleDate: past })
     useScheduleSync.setState({ status: "synced", canWrite: true, planDate: past, serverAgents: {} })
-    renderPage()
+    renderPage("/scheduling?tab=day")
     expect(screen.getByText(/No schedule was saved for/)).toBeInTheDocument()
   })
 })

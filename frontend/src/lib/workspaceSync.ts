@@ -27,7 +27,7 @@ import { useWfm } from "@/store/wfm"
 export const WORKSPACE_KEYS = [
   "agents", "employeeProfiles", "formerEmployees", "employeeChanges", "dataSources", "users", "permissions",
   "queues", "lobs", "forecasts", "forecastMethod", "importedActuals", "externalFactors",
-  "forecastDrivers", "forecastAutomation", "publishedForecasts", "shrinkage", "scenarios",
+  "forecastDrivers", "forecastAutomation", "publishedForecasts", "seasonalDistributions", "manualIntervalPatterns", "shrinkage", "scenarios",
   "ptoRequests", "swaps", "exceptions", "skillChangeRecommendations", "messages", "auditLog",
   "thresholds", "ruleState", "pipelineAutoRun",
 ] as const

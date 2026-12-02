@@ -193,7 +193,6 @@ function RuleEditor({ initial, onClose, onSave }: { initial: Draft; onClose: () 
       open
       onClose={onClose}
       title={initial.name ? "Edit work rule" : "New work rule"}
-      description="Shift length, the breaks inside it (spread evenly through the shift) and the usual days off."
       className="max-w-2xl"
       footer={
         <>
@@ -707,7 +706,6 @@ export function WorkRules() {
     <>
       <PageHeader
         title="Work Rules"
-        subtitle="Shift + break patterns, week offs and the compliance rules every schedule is checked against"
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <SettingsSyncBadge />

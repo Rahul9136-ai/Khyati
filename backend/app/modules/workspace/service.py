@@ -48,6 +48,8 @@ KEYS: dict[str, tuple[str, ...] | None] = {
     "forecastDrivers": ("forecast:write",),
     "forecastAutomation": ("forecast:write",),
     "publishedForecasts": ("forecast:write",),
+    "seasonalDistributions": ("schedule:write",),
+    "manualIntervalPatterns": ("plan:write", "planning:write"),
     "shrinkage": ("plan:write", "planning:write", "attendance:write", "schedule:write"),
     "scenarios": ("plan:write", "planning:write"),
     # requests and day-to-day

@@ -79,7 +79,6 @@ export function Approvals() {
     <>
       <PageHeader
         title="Approval Bridge"
-        subtitle="Real-time & scheduling changes routed to the respective OM via Slack / Teams, applied on approval"
         actions={
           <PermissionGate module="approvals">
             <Button onClick={() => setRaiseOpen(true)}>
@@ -234,7 +233,6 @@ function RaiseDialog({
       open={open}
       onClose={onClose}
       title="Request OM sign-off"
-      description="Raise a real-time or scheduling change for the Operations Manager to approve in Slack / Teams."
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>

@@ -48,7 +48,6 @@ export function Audit() {
     <>
       <PageHeader
         title="Audit Trail"
-        subtitle="Who changed what, and when — full change history"
         actions={
           <>
             <ExportButton

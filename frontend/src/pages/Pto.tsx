@@ -68,7 +68,6 @@ export function Pto() {
     <>
       <PageHeader
         title="PTO & Leave Management"
-        subtitle="Requests · balances · approvals"
         actions={
           <>
             <ExportButton

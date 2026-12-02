@@ -117,7 +117,6 @@ export function HcTracker() {
     <>
       <PageHeader
         title="HC Tracker"
-        subtitle="Every past and present employee · status · campaign · last working day · who changed what"
         actions={
           <ExportButton
             filename="hc-tracker"

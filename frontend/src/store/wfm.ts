@@ -30,6 +30,7 @@ import {
 import type { ExternalFactor, NewFactor } from "@/lib/domain/externalFactors"
 import type { DriverValue, ForecastDriver, NewDriver, ParsedDriverSeries } from "@/lib/domain/drivers"
 import type { PublishedForecast, TargetId } from "@/lib/domain/publishedForecast"
+import type { SeasonalDistribution } from "@/lib/domain/seasonalDistribution"
 import { DEFAULT_TARGETS } from "@/lib/domain/publishedForecast"
 import type { ScheduleAddition } from "@/lib/domain/autoschedule"
 import { evaluatePtoRequest } from "@/lib/domain/ptoRules"
@@ -548,6 +549,12 @@ interface WfmState {
   setForecastAutomation: (patch: Partial<{ autoSelectBest: boolean; autoPublish: boolean }>) => void
   /** Each queue's published forecast for its period — what dashboards and the API read. */
   publishedForecasts: Record<string, PublishedForecast>
+  seasonalDistributions: Record<string, SeasonalDistribution>
+  manualIntervalPatterns: Record<string, number[]>
+  setManualIntervalPattern: (queueId: string, pattern: number[]) => void
+  clearManualIntervalPattern: (queueId: string) => void
+  setSeasonalDistribution: (queueId: string, distribution: SeasonalDistribution) => void
+  clearSeasonalDistribution: (queueId: string) => void
   publishForecast: (p: PublishedForecast) => void
   unpublishForecast: (queueId: string) => void
 
@@ -799,6 +806,8 @@ export const useWfm = create<WfmState>()(
           forecastMethod: rest(s.forecastMethod),
           importedActuals: rest(s.importedActuals),
           publishedForecasts: rest(s.publishedForecasts),
+          seasonalDistributions: rest(s.seasonalDistributions),
+          manualIntervalPatterns: rest(s.manualIntervalPatterns),
           lobs: effectiveLobs(s.lobs),
           auditLog: [entry(s.currentUser, "Config", "Removed queue", q.name), ...s.auditLog],
         })
@@ -1350,6 +1359,26 @@ export const useWfm = create<WfmState>()(
           }
         }),
       publishedForecasts: {},
+      seasonalDistributions: {},
+      manualIntervalPatterns: {},
+      setManualIntervalPattern: (queueId, pattern) => set((s) => ({
+        manualIntervalPatterns: { ...s.manualIntervalPatterns, [queueId]: [...pattern] },
+        auditLog: [entry(s.currentUser, "Forecast", "Saved manual interval pattern", queueId), ...s.auditLog],
+      })),
+      clearManualIntervalPattern: (queueId) => set((s) => {
+        const next = { ...s.manualIntervalPatterns }
+        delete next[queueId]
+        return { manualIntervalPatterns: next, auditLog: [entry(s.currentUser, "Forecast", "Removed manual interval pattern", queueId), ...s.auditLog] }
+      }),
+      setSeasonalDistribution: (queueId, distribution) => set((s) => ({
+        seasonalDistributions: { ...s.seasonalDistributions, [queueId]: distribution },
+        auditLog: [entry(s.currentUser, "Forecast", "Applied seasonal distribution", `${queueId} · ${distribution.start} – ${distribution.end} · ${distribution.weights.join("/ ")}%`), ...s.auditLog],
+      })),
+      clearSeasonalDistribution: (queueId) => set((s) => {
+        const next = { ...s.seasonalDistributions }
+        delete next[queueId]
+        return { seasonalDistributions: next, auditLog: [entry(s.currentUser, "Forecast", "Removed seasonal distribution", queueId), ...s.auditLog] }
+      }),
       publishForecast: (p) =>
         set((s) => ({
           publishedForecasts: { ...s.publishedForecasts, [p.queueId]: p },
@@ -2078,6 +2107,8 @@ export const useWfm = create<WfmState>()(
         forecastTargets: s.forecastTargets,
         forecastAutomation: s.forecastAutomation,
         publishedForecasts: s.publishedForecasts,
+        seasonalDistributions: s.seasonalDistributions,
+        manualIntervalPatterns: s.manualIntervalPatterns,
         auditLog: s.auditLog,
         ptoRequests: s.ptoRequests,
         users: s.users,

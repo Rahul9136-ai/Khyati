@@ -170,7 +170,6 @@ export function ExternalFactorsPanel({
         open={open}
         onClose={() => setOpen(false)}
         title="Add event"
-        description="Applies a volume multiplier over the date range, on top of the statistical baseline. A past date range records what actually happened; a future one adjusts the forecast and the staffing requirement for it."
         footer={
           <>
             <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>

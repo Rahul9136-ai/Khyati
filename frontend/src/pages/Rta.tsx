@@ -163,7 +163,6 @@ export function Rta() {
     <>
       <PageHeader
         title="Real-Time Monitor (RTA)"
-        subtitle="AUX wallboard · live adherence · AI break recovery"
         actions={
           <>
           <PermissionGate module="approvals">

@@ -155,7 +155,6 @@ function ScenariosContent() {
     <>
       <PageHeader
         title="Scenario Studio"
-        subtitle="Events (past & future) → forecast volume → staffing requirement, in one place"
         actions={
           <>
             <ExportButton

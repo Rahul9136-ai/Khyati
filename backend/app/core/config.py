@@ -1,10 +1,12 @@
 """Application settings (12-factor, env-driven, validated by pydantic-settings)."""
 from __future__ import annotations
 
+import json
 from functools import lru_cache
+from typing import Annotated
 
-from pydantic import computed_field, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import computed_field, field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -25,7 +27,7 @@ class Settings(BaseSettings):
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
     # --- CORS ---
-    BACKEND_CORS_ORIGINS: list[str] = ["http://localhost:5173", "http://localhost:5180"]
+    BACKEND_CORS_ORIGINS: Annotated[list[str], NoDecode] = ["http://localhost:5173", "http://localhost:5180"]
 
     # --- Database ---
     # postgres for real deployments; sqlite lets the API + tests run with zero infra.
@@ -66,8 +68,19 @@ class Settings(BaseSettings):
     @classmethod
     def _split_origins(cls, v: str | list[str]) -> list[str]:
         if isinstance(v, str):
+            if v.lstrip().startswith("["):
+                return json.loads(v)
             return [o.strip() for o in v.split(",") if o.strip()]
         return v
+
+    @model_validator(mode="after")
+    def _validate_production_secret(self) -> "Settings":
+        if self.is_production and (
+            self.SECRET_KEY == "change-me-this-dev-only-secret-needs-32-bytes"
+            or len(self.SECRET_KEY.encode("utf-8")) < 32
+        ):
+            raise ValueError("Production requires a unique SECRET_KEY of at least 32 bytes")
+        return self
 
     @computed_field  # type: ignore[prop-decorator]  # async driver for the app
     @property

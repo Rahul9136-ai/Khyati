@@ -20,9 +20,10 @@ import { ConnectView } from "./ConnectView"
 import { CapacityCtx, EMPTY_FILTERS, type Filters } from "./ctx"
 import { SubNav } from "./shared"
 import { SwitchesView } from "./SwitchesView"
+import { DistributionPatternView } from "./DistributionPatternView"
 
-type View = "inputs" | "calc" | "summary" | "logics" | "exceptions" | "switches" | "connect" | "lob"
-const VIEWS: View[] = ["inputs", "calc", "summary", "logics", "exceptions", "switches", "connect", "lob"]
+type View = "inputs" | "calc" | "summary" | "logics" | "exceptions" | "switches" | "connect" | "lob" | "distribution"
+const VIEWS: View[] = ["inputs", "calc", "summary", "logics", "exceptions", "switches", "connect", "lob", "distribution"]
 
 /**
  * Capacity Planning (East Division workbook model). Mirrors
@@ -74,7 +75,7 @@ export function CapacityModule({ legacy }: { legacy: React.ReactNode }) {
     if (fileRef.current) fileRef.current.value = ""
   }
 
-  const shownView: View = !hasData && !["lob", "logics", "switches", "connect"].includes(view) ? "inputs" : view
+  const shownView: View = !hasData && !["lob", "logics", "switches", "connect", "distribution"].includes(view) ? "inputs" : view
 
   return (
     <CapacityCtx.Provider value={{ result, filters, setFilters, canEdit }}>
@@ -143,6 +144,7 @@ export function CapacityModule({ legacy }: { legacy: React.ReactNode }) {
           { id: "switches", label: "Switches (§7)" },
           { id: "connect", label: "Connect a CRM" },
           { id: "lob", label: "LOB monthly plan" },
+          { id: "distribution", label: "Distribution pattern" },
         ]} />
 
         {shownView === "inputs" && <InputsView />}
@@ -153,6 +155,7 @@ export function CapacityModule({ legacy }: { legacy: React.ReactNode }) {
         {shownView === "switches" && <SwitchesView canEdit={canEdit} />}
         {shownView === "connect" && <ConnectView />}
         {shownView === "lob" && legacy}
+        {shownView === "distribution" && <DistributionPatternView />}
       </div>
     </CapacityCtx.Provider>
   )

@@ -3,9 +3,9 @@ import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
-import { ACTIVITY_BY_ID, fmtHM, shiftBounds } from "@/lib/domain/channels"
+import { ACTIVITIES, ACTIVITY_BY_ID, fmtHM, shiftBounds } from "@/lib/domain/channels"
 import { employedOn } from "@/lib/domain/employeeProfile"
-import { addDays, datesBetween, fmtDay, isWeekend, localISODate, parseISODate, scheduleHorizon } from "@/lib/domain/horizon"
+import { addDays, datesBetween, fmtDay, isWeekend, localISODate, parseISODate, SCHEDULE_LOOK_BACK_DAYS, scheduleHorizon, schedulingWeekStart } from "@/lib/domain/horizon"
 import type { Agent } from "@/lib/domain/types"
 import { fetchRange, useScheduleHorizon, type DaySummary } from "@/lib/schedulePublish"
 import { useScheduleSync } from "@/lib/scheduleSync"
@@ -18,6 +18,9 @@ const DAY_STATUS = ["absence", "leave", "loa", "off"] as const
 type DayStatus = (typeof DAY_STATUS)[number]
 const STATUS_LABEL: Record<DayStatus, string> = { absence: "Absence", leave: "Leave", loa: "LOA", off: "Week off" }
 const dayStatus = (activities: string[]): DayStatus | null => DAY_STATUS.find((t) => activities.includes(t)) ?? null
+// Dark, distinct fills keep white labels readable in both light and dark themes.
+const ACTIVITY_COLOUR: Record<string, string> = { off: "#1d4ed8", leave: "#86198f", absence: "#9f1239", loa: "#475569", meeting: "#0e7490", training: "#be185d", coaching: "#3f6212", other: "#57534e", vto: "#0f766e", pto: "#4338ca" }
+const activityColour = (type: string) => ACTIVITY_COLOUR[type] ?? "#475569"
 
 /** One agent-day as the overview draws it. */
 interface Cell {
@@ -38,50 +41,58 @@ function windowStartFor(dates: string[], date: string): number {
   return i < 0 ? 0 : Math.floor(i / WINDOW_DAYS) * WINDOW_DAYS
 }
 
-/** Weeks of history the overview shows before today (whole 4-week pages, so a
- *  page starts on today); fewer when the generated horizon is very long, so the
- *  whole range stays within one server request (380 days). */
+/** Weeks of history before the current Sunday, bounded by the server limit. */
 export const PAST_WEEKS = 12
 const MAX_RANGE_DAYS = 380
 function pastDays(today: string, end: string): number {
-  const ahead = datesBetween(today, end).length
+  const ahead = datesBetween(schedulingWeekStart(today), addDays(schedulingWeekStart(end), 6)).length
   const room = Math.max(0, MAX_RANGE_DAYS - ahead)
   return Math.min(PAST_WEEKS * 7, Math.floor(room / WINDOW_DAYS) * WINDOW_DAYS)
 }
 
 /** Every agent's shift for every day of the next 3 months (or as far as
  *  schedules have been generated): published days are solid, drafts dashed. Click a day (or a cell) to open it on the timeline. */
-export function ScheduleOverview({ agents, onOpenDate }: { agents: Agent[]; onOpenDate: (date: string) => void }) {
+export function ScheduleOverview({ agents, onOpenDate, mode = "multi" }: { agents: Agent[]; onOpenDate: (date: string) => void; mode?: "week" | "multi" }) {
   const [open, setOpen] = useState(true)
   const today = localISODate()
   const { end } = useScheduleHorizon()
   const extended = end !== scheduleHorizon(today).end
   // History too: past days show what was saved (and published) then.
   const back = pastDays(today, end)
-  const start = addDays(today, -back)
-  const allDates = useMemo(() => datesBetween(start, end), [start, end])
+  const start = addDays(schedulingWeekStart(today), -back)
+  const gridEnd = addDays(schedulingWeekStart(end), 6)
+  const allDates = useMemo(() => datesBetween(start, gridEnd), [start, gridEnd])
   // Four weeks on screen at a time: a long generated horizon (up to 52 weeks ×
   // every agent) drawn at once froze the page for seconds.
   const selected = useWfm((s) => s.scheduleDate)
+  const [week, setWeek] = useState(() => schedulingWeekStart(selected))
+  const firstWeek = schedulingWeekStart(addDays(today, -SCHEDULE_LOOK_BACK_DAYS))
+  const lastWeek = schedulingWeekStart(end)
+  const shownWeek = week < firstWeek ? firstWeek : week > lastWeek ? lastWeek : week
   const [offset, setOffset] = useState(() => windowStartFor(allDates, selected))
-  const first = Math.min(offset, Math.max(0, allDates.length - WINDOW_DAYS))
-  const dates = useMemo(() => allDates.slice(first, first + WINDOW_DAYS), [allDates, first])
+  const first = Math.min(offset, Math.max(0, Math.floor((allDates.length - 1) / WINDOW_DAYS) * WINDOW_DAYS))
+  const dates = useMemo(() => mode === "week" ? datesBetween(shownWeek, addDays(shownWeek, 6)) : allDates.slice(first, first + WINDOW_DAYS), [mode, shownWeek, allDates, first])
   const windows = Math.max(1, Math.ceil(allDates.length / WINDOW_DAYS))
   const windowNo = Math.floor(first / WINDOW_DAYS) + 1
   // Picking another day in the date bar brings its weeks up (paging with
   // Previous / Next doesn't — only a change of the selected day does).
   const lastSelected = useRef(selected)
+  const lastStart = useRef(start)
   useEffect(() => {
-    if (lastSelected.current === selected) return
+    if (lastSelected.current === selected && lastStart.current === start) return
     lastSelected.current = selected
+    lastStart.current = start
+    setWeek(schedulingWeekStart(selected))
     const i = allDates.indexOf(selected)
     if (i >= 0) setOffset(windowStartFor(allDates, selected))
-  }, [selected, allDates])
+  }, [selected, allDates, start])
   const { status, canWrite, serverAgents } = useScheduleSync()
   const online = status !== "idle" && status !== "offline"
-  const { data: server } = useQuery({
-    queryKey: ["schedule-range", start, end],
-    queryFn: () => fetchRange(start, end),
+  const queryStart = mode === "week" ? dates[0] : start
+  const queryEnd = mode === "week" ? dates[dates.length - 1] : gridEnd
+  const { data: server, isLoading: loadingRange, isError: rangeError } = useQuery({
+    queryKey: ["schedule-range", queryStart, queryEnd],
+    queryFn: () => fetchRange(queryStart, queryEnd),
     enabled: online,
     staleTime: 30_000,
     refetchInterval: 60_000,
@@ -106,6 +117,10 @@ export function ScheduleOverview({ agents, onOpenDate }: { agents: Agent[]; onOp
           continue
         }
         const srv = byKey.get(key)
+        if (!canWrite && !(date === scheduleDate ? (serverAgents?.[a.id]?.published ?? srv?.published) : srv?.published)) {
+          out.set(key, null)
+          continue
+        }
         if (date < today && !srv && !(date === scheduleDate && serverAgents?.[a.id])) {
           out.set(key, null) // a past day nobody saved: there's no record, so nothing is made up
           continue
@@ -163,7 +178,7 @@ export function ScheduleOverview({ agents, onOpenDate }: { agents: Agent[]; onOp
   }, [dates])
 
   return (
-    <section className="glass mb-4 rounded-xl border" aria-label="3-month schedule overview">
+    <section className="glass mb-4 rounded-xl border" aria-label={mode === "week" ? "Weekly schedule overview" : "3-month schedule overview"}>
       <button
         type="button"
         className="flex w-full items-center gap-2 px-4 py-3 text-left"
@@ -171,27 +186,49 @@ export function ScheduleOverview({ agents, onOpenDate }: { agents: Agent[]; onOp
         onClick={() => setOpen((v) => !v)}
       >
         {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-        <span className="font-semibold">Schedules — {back ? `past ${back / 7} weeks and ` : ""}{extended ? `through ${fmtDay(end)}` : "next 3 months"}</span>
+        <span className="font-semibold">{mode === "week" ? "Weekly schedule · Sunday–Saturday" : `Schedules — ${back ? `past ${back / 7} weeks and ` : ""}${extended ? `through ${fmtDay(end)}` : "next 3 months"}`}</span>
         <span className="text-xs text-muted-foreground">
-          {fmtDay(start)} – {fmtDay(end)} · {allDates.length} days · {agents.length} agents
+          {mode === "week" ? `${fmtDay(dates[0])} – ${fmtDay(dates[6])} · ${agents.length} agents` : `${fmtDay(start)} – ${fmtDay(gridEnd)} · ${allDates.length} days · ${agents.length} agents`}
         </span>
       </button>
       {open && (
         <div className="px-4 pb-4">
+          {online && loadingRange && <p role="status" className="mb-2 text-xs text-muted-foreground">Loading saved schedules for this period…</p>}
+          {online && rangeError && <p role="alert" className="mb-2 text-xs text-destructive">Could not load saved schedules. Local draft defaults may be shown; retry when the connection is available.</p>}
           <div className="mb-2 flex flex-wrap gap-4 text-[11px] text-muted-foreground">
             <span className="flex items-center gap-1.5"><i className="h-3 w-5 rounded-sm border border-emerald-500/60 bg-emerald-500/15" /> Published — agents can see it</span>
             <span className="flex items-center gap-1.5"><i className="h-3 w-5 rounded-sm border border-dashed border-muted-foreground/60" /> Draft — not published yet</span>
             {DAY_STATUS.map((t) => (
               <span key={t} className="flex items-center gap-1.5">
-                <i className="flex h-3 items-center rounded-sm px-1 text-[8px] font-bold not-italic text-white" style={{ background: ACTIVITY_BY_ID[t].color }}>{ACTIVITY_BY_ID[t].short}</i>
+                <i className="flex h-4 items-center rounded-sm px-1 text-[9px] font-bold not-italic text-white" style={{ background: activityColour(t) }}>{ACTIVITY_BY_ID[t].short}</i>
                 {STATUS_LABEL[t]} <b className="tabular-nums text-foreground">{counts.total[t]}</b>
               </span>
             ))}
-            <span className="flex items-center gap-1.5"><i className="h-1.5 w-1.5 rounded-full bg-violet-500" /> Part-day activity (meeting, training, VTO…)</span>
             <span className="flex items-center gap-1.5"><b className="text-[9px] text-amber-600">OT</b> Overtime</span>
             <span>Click a day to open it below.</span>
           </div>
-          <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+          <div aria-label="Activity colour legend" className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+            <span className="font-medium text-foreground">Activities:</span>
+            {ACTIVITIES.filter((activity) => !DAY_STATUS.some((status) => status === activity.id)).map((activity) => (
+              <span key={activity.id} className="flex items-center gap-1.5">
+                <i aria-hidden="true" className="rounded px-1 text-[9px] font-bold not-italic text-white" style={{ backgroundColor: activityColour(activity.id) }}>{activity.short}</i>
+                {activity.label}
+              </span>
+            ))}
+            <span className="flex items-center gap-1.5"><i aria-hidden="true" className="rounded bg-slate-600 px-1 text-[9px] font-bold not-italic text-white">?</i> Unrecognised activity</span>
+          </div>
+          {mode === "week" && !loadingRange && !rangeError && counts.total.off === 0 && <p className="mb-2 text-xs text-muted-foreground">No week offs are shown for this week. Assign week-off days in Work Rules or add a week-off activity to the schedule.</p>}
+          {mode === "week" ? <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+            <Button variant="outline" size="sm" className="h-7" disabled={shownWeek <= firstWeek} onClick={() => setWeek(addDays(shownWeek, -7))}>
+              <ChevronLeft className="h-3.5 w-3.5" /> Previous week
+            </Button>
+            <span className="font-medium tabular-nums">{fmtDay(dates[0])} – {fmtDay(dates[6])}</span>
+            <Button variant="outline" size="sm" className="h-7" disabled={shownWeek >= lastWeek} onClick={() => setWeek(addDays(shownWeek, 7))}>
+              Next week <ChevronRight className="h-3.5 w-3.5" />
+            </Button>
+            <Button variant="ghost" size="sm" className="h-7" disabled={shownWeek === schedulingWeekStart(today)} onClick={() => setWeek(schedulingWeekStart(today))}>This week</Button>
+            {dates[0] < today && <span className="text-muted-foreground">Past days show what was saved then (view only).</span>}
+          </div> : <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
             <Button variant="outline" size="sm" className="h-7" disabled={first === 0} onClick={() => setOffset(Math.max(0, first - WINDOW_DAYS))}>
               <ChevronLeft className="h-3.5 w-3.5" /> Previous 4 weeks
             </Button>
@@ -208,7 +245,7 @@ export function ScheduleOverview({ agents, onOpenDate }: { agents: Agent[]; onOp
               </Button>
             )}
             {dates[0] < today && <span className="text-muted-foreground">Past days show what was saved then (view only).</span>}
-          </div>
+          </div>}
           <div className="max-h-[420px] overflow-auto rounded-md border">
             <table className="border-separate border-spacing-0 text-[10px]">
               <thead className="sticky top-0 z-20 bg-card">
@@ -232,7 +269,7 @@ export function ScheduleOverview({ agents, onOpenDate }: { agents: Agent[]; onOp
                           aria-current={d === scheduleDate ? "date" : undefined}
                           title={`${fmtDay(d)} · ${n ? `published for ${n}/${agents.length}` : "not published"}`}
                           className={cn(
-                            "flex w-11 flex-col items-center py-0.5 hover:bg-primary/10",
+                            "flex flex-col items-center py-0.5 hover:bg-primary/10", mode === "week" ? "w-24" : "w-11",
                             d === today && "text-primary",
                             d === scheduleDate && "bg-primary/15 font-semibold",
                           )}
@@ -281,23 +318,23 @@ export function ScheduleOverview({ agents, onOpenDate }: { agents: Agent[]; onOp
                             aria-label={label}
                             onClick={() => onOpenDate(d)}
                             className={cn(
-                              "relative flex h-6 w-10 items-center justify-center rounded-sm tabular-nums hover:ring-1 hover:ring-primary",
+                              "relative flex items-center justify-center rounded-sm tabular-nums hover:ring-1 hover:ring-primary", mode === "week" ? "min-h-10 w-[92px] flex-col gap-1 px-1 py-1" : "h-6 w-10",
                               c?.state === "published" && !status && "border border-emerald-500/50 bg-emerald-500/10",
                               c && c.state !== "published" && !status && "border border-dashed border-muted-foreground/50 text-muted-foreground",
                               // Draft off / leave / absence: dashed white edge, slightly faded.
                               status && "font-bold text-white",
-                              status && c?.state !== "published" && "border border-dashed border-white/70 opacity-75",
+                              status && c?.state !== "published" && "border-2 border-dashed border-white/90",
                               !c && "text-muted-foreground/50",
                               !c && outside(a.id, d) && "cursor-default bg-[repeating-linear-gradient(135deg,transparent,transparent_3px,hsl(var(--muted))_3px,hsl(var(--muted))_5px)]",
                             )}
-                            style={status ? { background: ACTIVITY_BY_ID[status].color } : undefined}
+                            style={status ? { background: activityColour(status) } : undefined}
                           >
-                            {status ? ACTIVITY_BY_ID[status].short : c ? fmtHM(c.start) : outside(a.id, d) ? "" : "–"}
+                            {status ? (mode === "week" ? STATUS_LABEL[status] : ACTIVITY_BY_ID[status].short) : c ? fmtHM(c.start) : outside(a.id, d) ? "" : "–"}
                             {c?.ot ? <b className="absolute -top-px right-0 text-[7px] leading-none text-amber-600">OT</b> : null}
                             {others.length ? (
-                              <span className="absolute bottom-px left-1/2 flex -translate-x-1/2 gap-px">
-                                {others.slice(0, 3).map((t) => (
-                                  <i key={t} className="h-1 w-1 rounded-full" style={{ background: ACTIVITY_BY_ID[t as keyof typeof ACTIVITY_BY_ID]?.color ?? "#64748b" }} />
+                              <span className={cn("flex w-full flex-wrap justify-center gap-0.5", mode !== "week" && "absolute bottom-px left-0")}>
+                                {others.map((t) => (
+                                  <i key={t} aria-hidden="true" className={cn("shrink-0 not-italic", mode === "week" ? "rounded px-1 text-[9px] font-bold leading-4 text-white" : "h-1 w-1 rounded-full")} style={{ background: activityColour(t) }}>{mode === "week" ? (ACTIVITY_BY_ID[t as keyof typeof ACTIVITY_BY_ID]?.short ?? "?") : null}</i>
                                 ))}
                               </span>
                             ) : null}

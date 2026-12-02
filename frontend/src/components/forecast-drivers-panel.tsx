@@ -276,7 +276,6 @@ export function ForecastDriversPanel({ queueId, history, start, end }: { queueId
         open={open}
         onClose={() => setOpen(false)}
         title="Add forecast driver"
-        description="A number per date that the target moves with. At the reference level the driver changes nothing. Elasticity is the % change in the target for each 1% change in the driver."
         footer={
           <>
             <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>

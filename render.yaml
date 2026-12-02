@@ -19,12 +19,8 @@ services:
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
     healthCheckPath: /api/v1/health
-    # Bind uvicorn to Render's $PORT; run migrations then seed demo data
-    # (the seeder is idempotent — it skips if the demo org already exists).
-    dockerCommand: >-
-      sh -c "alembic upgrade head &&
-      python -m app.db.seed &&
-      uvicorn app.main:app --host 0.0.0.0 --port $PORT"
+    # Render runs this command in a shell. The script migrates before starting.
+    dockerCommand: sh start.sh
     envVars:
       - key: DB_BACKEND
         value: postgres

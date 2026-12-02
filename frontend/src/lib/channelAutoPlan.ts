@@ -6,6 +6,7 @@ import { describeLanes, planChannelDay, type ChannelPlanOptions } from "@/lib/do
 import { toMins, type ChannelSegment } from "@/lib/domain/channels"
 import { buildPlan } from "@/lib/domain/planning"
 import { INTERVALS } from "@/lib/domain/seed"
+import { intervalForecast } from "@/lib/domain/intervalDistribution"
 import { ensureSaved } from "@/lib/schedulePublish"
 import { dayFromServer, pull, type ServerDayPlan } from "@/lib/scheduleSync"
 import { useWfm } from "@/store/wfm"
@@ -42,12 +43,13 @@ export const FIRST_INTERVAL = INTERVALS.length ? toMins(INTERVALS[0].label) : 7 
  *  requirement added up, *before* shrinkage — the planner only counts agents
  *  who are actually free (not on a break, meeting or time off), so adding the
  *  shrinkage allowance on top would count those absences twice. Forecast-driven,
- *  the same daily profile for each date. */
-export function phoneRequirement(): number[] {
+ *  use the selected date's active seasonal distribution when available. */
+export function phoneRequirement(date?: string): number[] {
   const s = useWfm.getState()
   const need = INTERVALS.map(() => 0)
   for (const q of s.queues) {
-    buildPlan(s.forecasts[q.id] ?? [], q.aht, q, s.shrinkage, s.agents).forEach((r, i) => {
+    const forecast = date ? intervalForecast(s.manualIntervalPatterns[q.id], s.seasonalDistributions[q.id], s.publishedForecasts[q.id], date) : undefined
+    buildPlan(forecast ?? s.forecasts[q.id] ?? [], q.aht, q, s.shrinkage, s.agents).forEach((r, i) => {
       if (i < need.length) need[i] += r.requiredNet
     })
   }
@@ -69,7 +71,6 @@ export async function planChannels(
   const created = await ensureSaved(start, end, step)
   step("Loading schedules…")
   const rows = (await api.get("/scheduling/day-plans/range", { params: { start, end } })).data.data as (ServerDayPlan & { plan_date: string; version: number })[]
-  const need = phoneRequirement()
   const byDate = new Map<string, typeof rows>()
   for (const r of rows) byDate.set(r.plan_date, [...(byDate.get(r.plan_date) ?? []), r])
 
@@ -77,6 +78,7 @@ export async function planChannels(
   const stats: DayPlanStats[] = []
   const items: ChannelDraft[] = []
   for (const [date, dayRows] of [...byDate].sort(([a], [b]) => a.localeCompare(b))) {
+    const need = phoneRequirement(date)
     const plan = planChannelDay(dayRows.map((r) => ({ key: r.agent_key, day: dayFromServer(r) })), need, FIRST_INTERVAL, opts)
     const changed = plan.agents.filter((a) => a.changed)
     stats.push({ date, agents: dayRows.length, changed: changed.length, phoneGap: plan.phoneGap, chatGap: plan.chatGap })

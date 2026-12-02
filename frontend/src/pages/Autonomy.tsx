@@ -124,7 +124,6 @@ export function Autonomy() {
     <>
       <PageHeader
         title="Autonomous Agents"
-        subtitle="Server-side observers that propose — and, above the confidence threshold, apply — real actions"
         actions={
           <PermissionGate module="automation">
             <Button variant="outline" disabled={busy} onClick={() => runNow(true)}>

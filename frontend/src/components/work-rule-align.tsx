@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Select } from "@/components/ui/select"
-import { addDays, datesBetween, fmtDay, localISODate, scheduleHorizon, weekStart } from "@/lib/domain/horizon"
+import { addDays, datesBetween, fmtDay, localISODate, scheduleHorizon, schedulingWeekStart } from "@/lib/domain/horizon"
 import { parseWorkRulePatternId } from "@/lib/domain/workRules"
 import { errorText } from "@/lib/offers"
 import { useScheduleSync } from "@/lib/scheduleSync"
@@ -22,11 +22,11 @@ export function WorkRuleAlign({ selectedIds = [], canPublish = false }: { select
   const online = status !== "idle" && status !== "offline"
   const today = localISODate()
   const horizon = scheduleHorizon(today)
-  const monday = weekStart(today)
+  const sunday = schedulingWeekStart(today)
   const quick = [
-    { label: "This week", start: today, end: addDays(monday, 6) },
-    { label: "Next week", start: addDays(monday, 7), end: addDays(monday, 13) },
-    { label: "Next 4 weeks", start: addDays(monday, 7), end: addDays(monday, 34) },
+    { label: "This week", start: today, end: addDays(sunday, 6) },
+    { label: "Next week", start: addDays(sunday, 7), end: addDays(sunday, 13) },
+    { label: "Next 4 weeks", start: addDays(sunday, 7), end: addDays(sunday, 34) },
     { label: "Rest of 3 months", start: today, end: horizon.end },
   ]
   const [start, setStart] = useState(quick[1].start)

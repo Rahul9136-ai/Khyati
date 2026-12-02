@@ -59,7 +59,6 @@ export function Employees() {
     <>
       <PageHeader
         title="Employees"
-        subtitle="Roster directory · skills · teams"
         actions={
           <>
             <ExportButton

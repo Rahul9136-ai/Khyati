@@ -173,7 +173,6 @@ export function Settings() {
     <>
       <PageHeader
         title="Settings & RBAC"
-        subtitle="Users · designation-level access · organisation"
         actions={
           <PermissionGate module="settings">
             <Button variant="outline" onClick={() => { resetBulk(); setBulkOpen(true) }}>

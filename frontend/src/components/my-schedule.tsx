@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input"
 import { api } from "@/lib/api"
 import { lanes } from "@/lib/domain/channelPlanner"
 import { ACTIVITY_BY_ID, CHANNEL_BY_ID, fmtHM } from "@/lib/domain/channels"
-import { addDays, datesBetween, fmtDay, localISODate, scheduleHorizon, weekStart } from "@/lib/domain/horizon"
+import { addDays, datesBetween, fmtDay, localISODate, scheduleHorizon, schedulingWeekStart } from "@/lib/domain/horizon"
 import { OT_BREAK_COLOR, otBreakRuleOf, otBreaksFor, type OtBreakRule } from "@/lib/domain/otBreaks"
 import type { Row } from "@/lib/export"
 import { dayStatus } from "@/lib/performanceReport"
@@ -66,20 +66,22 @@ export function usePublishedDays(agentId: string, range?: { start: string; end: 
   return { ...query, online, start, end }
 }
 
-type Period = "upcoming" | "past4" | "past13" | "custom"
+type Period = "week" | "upcoming" | "past4" | "past13" | "custom"
 /** Longest custom period (the server's limit for one request). */
 const MAX_DAYS = 380
 
 /** An agent's published schedule: the next 3 months, or past weeks to look back
  *  at what they worked (see usePublishedDays). */
-export function MySchedule({ agentId, onOpenDate }: { agentId: string; onOpenDate: (date: string) => void }) {
+export function MySchedule({ agentId, onOpenDate, defaultPeriod = "upcoming" }: { agentId: string; onOpenDate: (date: string) => void; defaultPeriod?: "week" | "upcoming" }) {
   const today = localISODate()
   const workCompliance = useWfm((s) => s.workCompliance)
   const otRule = otBreakRuleOf(workCompliance)
-  const [period, setPeriod] = useState<Period>("upcoming")
+  const [period, setPeriod] = useState<Period>(defaultPeriod)
+  const [week, setWeek] = useState(() => schedulingWeekStart(today))
   const [custom, setCustom] = useState({ start: addDays(today, -30), end: addDays(today, -1) })
   const range =
-    period === "past4" ? { start: addDays(today, -28), end: addDays(today, -1) }
+    period === "week" ? { start: week, end: addDays(week, 6) }
+    : period === "past4" ? { start: addDays(today, -28), end: addDays(today, -1) }
     : period === "past13" ? { start: addDays(today, -91), end: addDays(today, -1) }
     : period === "custom" ? custom
     : null
@@ -88,10 +90,16 @@ export function MySchedule({ agentId, onOpenDate }: { agentId: string; onOpenDat
     : custom.start > custom.end ? "The end date is before the start"
     : datesBetween(custom.start, custom.end).length > MAX_DAYS ? `Pick at most ${MAX_DAYS} days`
     : null
-  const { data, isLoading, online, start, end } = usePublishedDays(agentId, customProblem ? { start: today, end: addDays(today, -1) } : range)
+  const { data, isLoading, isError, online, start, end } = usePublishedDays(agentId, customProblem ? { start: today, end: addDays(today, -1) } : range)
   const past = end < today
-  const weeks = new Map<string, PublishedDay[]>()
-  for (const d of data ?? []) weeks.set(weekStart(d.plan_date), [...(weeks.get(weekStart(d.plan_date)) ?? []), d])
+  const weeks = new Map<string, { date: string; day?: PublishedDay }[]>()
+  const entries = period === "week"
+    ? datesBetween(start, end).map((date) => ({ date, day: (data ?? []).find((d) => d.plan_date === date) }))
+    : (data ?? []).map((day) => ({ date: day.plan_date, day }))
+  for (const entry of entries) {
+    const key = schedulingWeekStart(entry.date)
+    weeks.set(key, [...(weeks.get(key) ?? []), entry])
+  }
 
   return (
     <Card className="glass mb-4">
@@ -99,7 +107,8 @@ export function MySchedule({ agentId, onOpenDate }: { agentId: string; onOpenDat
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <CardTitle className="flex items-center gap-2"><CalendarCheck className="h-4 w-4 text-primary" /> My schedule — {
-              period === "upcoming" ? (end === scheduleHorizon(today).end ? "next 3 months" : `through ${fmtDay(end)}`)
+              period === "week" ? "week · Sunday–Saturday"
+              : period === "upcoming" ? (end === scheduleHorizon(today).end ? "next 3 months" : `through ${fmtDay(end)}`)
               : period === "past4" ? "last 4 weeks" : period === "past13" ? "last 3 months" : "custom dates"}</CardTitle>
             <p className="mt-1 text-xs text-muted-foreground">
               {customProblem ?? `${fmtDay(start)} – ${fmtDay(end)} · ${past ? "what was published for you then" : "published shifts only. You get a pop-up whenever one of them changes."}`}
@@ -108,13 +117,18 @@ export function MySchedule({ agentId, onOpenDate }: { agentId: string; onOpenDat
           {!!data?.length && <ExportButton label="Export my schedule" filename={`my-schedule-${start}-to-${end}`} sheets={() => [{ name: "My schedule", rows: scheduleExportRows(data, otRule) }]} />}
         </div>
         <div role="group" aria-label="Schedule period" className="mt-2 flex flex-wrap items-center gap-1.5">
-          {([["upcoming", "Upcoming"], ["past4", "Last 4 weeks"], ["past13", "Last 3 months"], ["custom", "Custom dates"]] as const).map(([id, label]) => (
-            <button key={id} type="button" aria-pressed={period === id} onClick={() => setPeriod(id)}
+          {([["week", "This week"], ["upcoming", "Upcoming"], ["past4", "Last 4 weeks"], ["past13", "Last 3 months"], ["custom", "Custom dates"]] as const).map(([id, label]) => (
+            <button key={id} type="button" aria-pressed={period === id} onClick={() => { if (id === "week") setWeek(schedulingWeekStart(today)); setPeriod(id) }}
               className={cn("rounded-full border px-3 py-1 text-xs font-medium transition-colors",
                 period === id ? "border-primary bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground")}>
               {label}
             </button>
           ))}
+          {period === "week" && <span className="flex gap-1">
+            <button type="button" className="rounded border px-2 py-1 text-xs" onClick={() => setWeek(addDays(week, -7))}>Previous week</button>
+            <button type="button" className="rounded border px-2 py-1 text-xs" onClick={() => setWeek(schedulingWeekStart(today))}>Current week</button>
+            <button type="button" className="rounded border px-2 py-1 text-xs" onClick={() => setWeek(addDays(week, 7))}>Next week</button>
+          </span>}
           {period === "custom" && (
             <span className="flex items-center gap-1.5">
               <Input type="date" aria-label="Schedule from" className="h-7 w-[140px] text-xs" value={custom.start} onChange={(e) => setCustom({ ...custom, start: e.target.value })} />
@@ -129,7 +143,9 @@ export function MySchedule({ agentId, onOpenDate }: { agentId: string; onOpenDat
           <p className="text-sm text-muted-foreground">Connecting to the server to load your published schedule…</p>
         ) : isLoading ? (
           <p className="text-sm text-muted-foreground">Loading…</p>
-        ) : !data?.length ? (
+        ) : isError ? (
+          <p role="alert" className="text-sm text-destructive">Could not load your published schedule. Please try again.</p>
+        ) : !data?.length && period !== "week" ? (
           <p className="text-sm text-muted-foreground">{customProblem ? "Pick a valid period above." : past ? "Nothing was published for you in this period." : "No published schedule yet — it appears here as soon as your scheduler publishes it."}</p>
         ) : (
           <div className="space-y-3">
@@ -137,7 +153,11 @@ export function MySchedule({ agentId, onOpenDate }: { agentId: string; onOpenDat
               <div key={ws}>
                 <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Week of {fmtDay(ws)}</p>
                 <ul className="divide-y rounded-lg border">
-                  {days.map((d) => {
+                  {days.map(({ date, day: d }) => {
+                    if (!d) return <li key={date} className="flex gap-3 px-3 py-2 text-xs text-muted-foreground">
+                      <span className="w-24 font-semibold">{fmtDay(date)}{date === today && " · today"}</span>
+                      <span>No published schedule</span>
+                    </li>
                     // A whole day off / leave / absence replaces the shift.
                     const allDay = d.activities.find((x) => ACTIVITY_BY_ID[x.type]?.fullShift && x.start <= d.shift_start && x.end >= d.shift_end)
                     return (

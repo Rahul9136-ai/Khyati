@@ -31,10 +31,17 @@ beforeEach(load)
 describe("Capacity Planning module", () => {
   it("shows every sub-tab and keeps the LOB plan reachable", () => {
     renderIt()
-    for (const name of ["Inputs", "Calculations", "Summary", "Calculation & Logics", "Switches (§7)", "LOB monthly plan"])
+    for (const name of ["Inputs", "Calculations", "Summary", "Calculation & Logics", "Switches (§7)", "LOB monthly plan", "Distribution pattern"])
       expect(screen.getByRole("button", { name: new RegExp(`^${name.replace(/[()§&]/g, ".")}`) })).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "LOB monthly plan" }))
     expect(screen.getByText("legacy LOB plan")).toBeInTheDocument()
+  })
+
+  it("opens distribution patterns even without a capacity workbook", () => {
+    useCapacity.setState({ dataset: {}, hydrated: true })
+    renderIt("distribution")
+    expect(screen.getByText(/^Distribution pattern ·/)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Download interval actuals template" })).toBeInTheDocument()
   })
 
   it("Summary shows Req HC, and editing an input recalculates it", () => {

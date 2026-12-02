@@ -484,7 +484,6 @@ export function Adherence() {
         open={exOpen}
         onClose={() => setExOpen(false)}
         title="Raise a request"
-        description="An adherence exception credits off-schedule time once applied; a break/shrinkage change moves or adds a break/lunch segment once applied."
         footer={
           <>
             <Button variant="outline" onClick={() => setExOpen(false)}>Cancel</Button>

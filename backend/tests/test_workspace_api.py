@@ -137,6 +137,34 @@ async def test_roles_limit_who_may_change_what(client: AsyncClient, admin: dict)
     assert area["value"] == [{"id": "q1"}] and area["canWrite"] is False
 
 
+async def test_seasonal_distribution_requires_schedule_write(client: AsyncClient, admin: dict) -> None:
+    global _client
+    _client = client
+    scheduler = await _user(admin["org_id"], "scheduler@test.dev", "Scheduler")
+    employee = await _user(admin["org_id"], "reader@test.dev", "Employee")
+    value = {"sales": {"start": "2026-01-01", "days": {"2026-01-01": [5] * 24}}}
+    response = await client.put(f"{API}/seasonalDistributions", headers=scheduler,
+                                json={"value": value, "base_version": 0})
+    assert response.status_code == 200, response.text
+    assert (await client.get(f"{API}/seasonalDistributions", headers=employee)).json()["data"]["value"] == value
+    assert (await client.put(f"{API}/seasonalDistributions", headers=employee,
+                             json={"value": {}, "base_version": 1})).status_code == 403
+
+
+async def test_interval_pattern_requires_planning_write(client: AsyncClient, admin: dict) -> None:
+    global _client
+    _client = client
+    planner = await _user(admin["org_id"], "planner@test.dev", "Planning Manager")
+    employee = await _user(admin["org_id"], "reader@test.dev", "Employee")
+    value = {"sales": [100] + [0] * 23}
+    response = await client.put(f"{API}/manualIntervalPatterns", headers=planner,
+                                json={"value": value, "base_version": 0})
+    assert response.status_code == 200, response.text
+    assert (await client.get(f"{API}/manualIntervalPatterns", headers=employee)).json()["data"]["value"] == value
+    assert (await client.put(f"{API}/manualIntervalPatterns", headers=employee,
+                             json={"value": {}, "base_version": 1})).status_code == 403
+
+
 async def test_saves_send_a_webhook(client: AsyncClient, admin: dict, receiver: Receiver) -> None:  # noqa: F811
     h = admin["headers"]
     await client.post(

@@ -34,7 +34,6 @@ export function Legends() {
     <>
       <PageHeader
         title="Legends"
-        subtitle="Every colour, code, status and abbreviation used in the tool"
         actions={<ExportButton filename={q || only ? "purvi-legends-filtered" : "purvi-legends"} sheets={() => legendSheets(shown)} />}
       />
 

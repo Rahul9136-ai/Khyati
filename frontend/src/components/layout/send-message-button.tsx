@@ -61,7 +61,6 @@ export function SendMessageButton() {
         open={open}
         onClose={() => setOpen(false)}
         title="Send a message"
-        description="Pops up on screen for the recipient(s) as soon as they're on the app — not just a bell notification."
         footer={
           <>
             <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
